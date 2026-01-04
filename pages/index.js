@@ -5,6 +5,7 @@ import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, R
 export default function SavingsApp() {
     const [user, setUser] = useState(null)
     const [profile, setProfile] = useState(null)
+    const [allProfiles, setAllProfiles] = useState({}) // Store all user profiles
     const [savings, setSavings] = useState([])
     const [amount, setAmount] = useState('')
     const [category, setCategory] = useState('')
@@ -22,6 +23,7 @@ export default function SavingsApp() {
             setUser(session?.user ?? null)
             if (session?.user) {
                 await fetchProfile(session.user.id)
+                await fetchAllProfiles()
                 fetchSavings()
             }
             setLoading(false)
@@ -46,6 +48,20 @@ export default function SavingsApp() {
                 .select()
                 .single()
             setProfile(newProfile)
+        }
+    }
+
+    async function fetchAllProfiles() {
+        const { data } = await supabase
+            .from('profiles')
+            .select('*')
+
+        if (data) {
+            const profileLookup = {}
+            data.forEach(p => {
+                profileLookup[p.id] = p
+            })
+            setAllProfiles(profileLookup)
         }
     }
 
@@ -173,6 +189,17 @@ export default function SavingsApp() {
     function getDisplayName(email, profileData) {
         if (profileData?.full_name) return profileData.full_name
         return email?.split('@')[0] || 'User'
+    }
+
+    function getProfileByEmail(email) {
+        // Find profile by matching email in allProfiles
+        // Since profiles are keyed by user ID, we need to find the matching one
+        const profileEntry = Object.values(allProfiles).find(p => {
+            // We'll need to match by checking if this profile belongs to this email
+            // For now, use email prefix matching as fallback
+            return p.full_name?.toLowerCase() === email.split('@')[0].toLowerCase()
+        })
+        return profileEntry || null
     }
 
     function getInitials(email) {
@@ -419,7 +446,7 @@ export default function SavingsApp() {
                             <option value="Emergency Fund">🚨 Emergency Fund</option>
                             <option value="Shopping">🛍️ Shopping</option>
                             <option value="Entertainment">🎬 Entertainment</option>
-                            <option value="Transportation">🚗 Travel</option>
+                            <option value="Travel">🚗 Travel</option>
                             <option value="Other">📌 Others</option>
                         </select>
 
@@ -537,17 +564,20 @@ export default function SavingsApp() {
                         ) : (
                             savings.slice(0, 5).map((s) => (
                                 <div key={s.id} className={`flex items-center gap-3 p-4 rounded-lg hover:opacity-90 transition duration-200 ${s.amount >= 0 ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
-                                    {s.contributor_email === user.email && profile?.avatar_url ? (
-                                        <img
-                                            src={profile.avatar_url}
-                                            alt="Avatar"
-                                            className="w-10 h-10 rounded-full object-cover flex-shrink-0"
-                                        />
-                                    ) : (
-                                        <div className={`${getUserColor(s.contributor_email)} text-white font-bold text-sm w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0`}>
-                                            {getInitials(s.contributor_email)}
-                                        </div>
-                                    )}
+                                    {(() => {
+                                        const contributorProfile = s.contributor_email === user.email ? profile : Object.values(allProfiles).find(p => p.id !== user.id)
+                                        return contributorProfile?.avatar_url ? (
+                                            <img
+                                                src={contributorProfile.avatar_url}
+                                                alt="Avatar"
+                                                className="w-10 h-10 rounded-full object-cover flex-shrink-0"
+                                            />
+                                        ) : (
+                                            <div className={`${getUserColor(s.contributor_email)} text-white font-bold text-sm w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0`}>
+                                                {getInitials(s.contributor_email)}
+                                            </div>
+                                        )
+                                    })()}
 
                                     <div className="flex-grow">
                                         <div className="flex items-center gap-2">
@@ -561,10 +591,12 @@ export default function SavingsApp() {
                                             )}
                                         </div>
                                         <p className="text-xs text-gray-500">
-                                            {s.contributor_email === user.email
-                                                ? getDisplayName(user.email, profile)
-                                                : s.contributor_email.split('@')[0]
-                                            }
+                                            {(() => {
+                                                const contributorProfile = s.contributor_email === user.email
+                                                    ? profile
+                                                    : Object.values(allProfiles).find(p => p.id !== user.id)
+                                                return getDisplayName(s.contributor_email, contributorProfile)
+                                            })()}
                                         </p>
                                     </div>
 
@@ -575,6 +607,6 @@ export default function SavingsApp() {
                     </div>
                 </div>
             </div>
-        </div>
+        </div >
     )
 }
